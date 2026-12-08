@@ -105,7 +105,7 @@ export async function readBall(video: HTMLVideoElement, crop?: Crop): Promise<Ba
   const { data } = await w.recognize(out);
   const text = data.text.replace(/\D/g, '');
   const n = Number(text);
-  if (text.length >= 1 && text.length <= 2 && data.confidence >= 60 && isValidBall(n)) return { ball: true, n };
+  if (text.length >= 1 && text.length <= 2 && data.confidence >= 70 && isValidBall(n)) return { ball: true, n };
   return { ball: true, n: null };
 }
 

@@ -1801,3 +1801,11 @@ form.row {
     background-position: 0 -100%;
   }
 }
+.calib__live {
+  margin: 0;
+  text-align: center;
+  font-weight: 600;
+}
+.calib__live--warn {
+  color: #ffb340;
+}

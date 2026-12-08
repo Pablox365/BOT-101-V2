@@ -234,7 +234,14 @@ export function CalibrateSheet({
               {first ? 'Listo, a invitar' : 'Listo'}
             </button>
           )}
-          <p className="muted small center-text">Las bolas que vea en los agujeros salen en blanco. Si mueves el móvil, vuelve a escanear.</p>
+          {track && (
+            <p className={`calib__live${track.occupied.size + track.loose.length ? ' calib__live--warn' : ''}`}>
+              {track.occupied.size + track.loose.length === 0
+                ? 'Ahora mismo veo 0 bolas ✓'
+                : `Ahora mismo veo ${track.occupied.size + track.loose.length} bola${track.occupied.size + track.loose.length > 1 ? 's' : ''}${track.occupied.size ? ` (${[...track.occupied].slice(0, 6).join(', ')})` : ''}. Si el bingo está vacío, algo va mal: escanea otra vez.`}
+            </p>
+          )}
+          <p className="muted small center-text">Pon una bola en un agujero para probar: se tiene que ver en blanco. Si mueves el móvil, vuelve a escanear.</p>
         </>
       )}
       {calib && (

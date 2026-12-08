@@ -180,21 +180,6 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
         send({ t: 'rolling', on: true });
       }
       m.pocket = t.pocket;
-      // Bola puesta en un agujero que no había salido = esa es la bola que ha salido.
-      // Solo si antes vimos ese agujero vacío y no falta ninguna otra bola (si no, es que se ha movido).
-      const now = Date.now();
-      const current = s.drawn[s.drawn.length - 1];
-      const missing = s.drawn.some((n) => n !== current && !t.occupied.has(n));
-      for (let n = 1; n <= 90; n++) {
-        if (!t.occupied.has(n)) {
-          m.seenEmpty.add(n);
-          m.since.delete(n);
-          continue;
-        }
-        if (s.drawn.includes(n) || !m.seenEmpty.has(n)) continue;
-        if (!m.since.has(n)) m.since.set(n, now);
-        if (!missing && now - m.since.get(n)! > 500) draw(n, 'hueco');
-      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [draw],

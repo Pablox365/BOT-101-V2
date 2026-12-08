@@ -113,7 +113,9 @@ export function useTableCamera({ on, deviceId, calib, onRead, onTrack }: Opts) {
     c.width = w;
     c.height = h;
     const acc = new Float32Array(w * h);
-    const FR = 6;
+    // Dejamos que el iPhone ajuste la luz antes de hacer la foto.
+    await new Promise((r) => setTimeout(r, 700));
+    const FR = 10;
     for (let f = 0; f < FR; f++) {
       ctx.drawImage(video, 0, 0, w, h);
       const d = ctx.getImageData(0, 0, w, h).data;
@@ -251,7 +253,8 @@ export function useTableCamera({ on, deviceId, calib, onRead, onTrack }: Opts) {
         setSeeing(r);
         center.push(r.n);
         if (center.length > 3) center.shift();
-        const a = stableReading(center, 2, 2);
+        const a = stableReading(center, 3, 3); // el mismo número 3 veces seguidas
+        if (a !== null) center.length = 0;
         if (a !== null) cbs.current.onRead(a);
 
         const h = hRef.current;
@@ -263,7 +266,8 @@ export function useTableCamera({ on, deviceId, calib, onRead, onTrack }: Opts) {
           const pr = await readBall(video, { cx: c.x, cy: c.y, side }).catch(() => ({ ball: false, n: null }));
           pocket.push(pr.n);
           if (pocket.length > 3) pocket.shift();
-          const b = stableReading(pocket, 2, 2);
+          const b = stableReading(pocket, 3, 3);
+          if (b !== null) pocket.length = 0;
           if (b !== null) cbs.current.onRead(b);
         }
         // Un respiro para que la imagen y la pantalla vayan fluidas.

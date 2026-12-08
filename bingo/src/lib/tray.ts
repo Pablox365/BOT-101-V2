@@ -29,6 +29,8 @@ export type TrayRead = {
   loose: Pt[];
   /** Cuánto parece haber una bola en la salida de abajo (0-1). */
   pocket: number;
+  /** Ha cambiado demasiado de golpe (una mano delante, cambio de luz…): mejor no hacer caso. */
+  busy?: boolean;
 };
 
 /**
@@ -68,7 +70,7 @@ export function readTray(img: Img, h: H, ref: EmptyRef | null = null): TrayRead 
       const k = r * cols + c;
       L[k] = l;
       S[k] = mx - mn;
-      if (R) D[k] = l - R[y * w + x];
+      if (R) D[k] = R[y * w + x];
       valid[k] = 1;
       hist[l]++;
       count++;
@@ -85,14 +87,24 @@ export function readTray(img: Img, h: H, ref: EmptyRef | null = null): TrayRead 
     }
   }
   const white = new Uint8Array(cols * rows);
+  let busy = false;
   if (R) {
-    // Con la foto del bingo vacío: bola = lo que se ha vuelto claro y blanco desde entonces.
+    // Con la foto del bingo vacío: bola = lo que se ha vuelto mucho más claro y blanco desde entonces.
     // (Los números pintados y los brillos de la lámpara ya estaban en la foto.)
-    const ds: number[] = [];
-    for (let k = 0; k < D.length; k += 7) if (valid[k]) ds.push(D[k]);
-    ds.sort((a, b) => a - b);
-    const med = ds.length ? ds[ds.length >> 1] : 0; // si cambia la luz de todo, lo descontamos
-    for (let k = 0; k < white.length; k++) white[k] = valid[k] && D[k] - med > 40 && L[k] > 95 && S[k] < 80 ? 1 : 0;
+    // El iPhone cambia la exposición solo: medimos cuánto y lo descontamos.
+    const gs: number[] = [];
+    for (let k = 0; k < D.length; k += 5) if (valid[k] && D[k] > 15) gs.push(L[k] / D[k]);
+    gs.sort((a, b) => a - b);
+    const gain = gs.length ? gs[gs.length >> 1] : 1;
+    let changed = 0;
+    for (let k = 0; k < white.length; k++) {
+      if (!valid[k]) continue;
+      const expect = D[k] * gain;
+      if (Math.abs(L[k] - expect) > 35) changed++;
+      white[k] = L[k] > expect * 1.45 + 30 && L[k] > 110 && S[k] < 70 ? 1 : 0;
+    }
+    // Si cambia más de un 15% de la bandeja a la vez, hay algo delante (una mano) o la imagen se ha movido.
+    busy = changed > count * 0.15;
   } else {
     const thr = Math.max(115, p97 * 0.72);
     for (let k = 0; k < white.length; k++) white[k] = valid[k] && L[k] >= thr && S[k] < 75 ? 1 : 0;
@@ -129,7 +141,7 @@ export function readTray(img: Img, h: H, ref: EmptyRef | null = null): TrayRead 
   const seen = new Uint8Array(cols * rows);
   const stack: number[] = [];
   const loose: Pt[] = [];
-  const minCells = (Math.PI * BALL_R * BALL_R * 0.35) / (GRID * GRID);
+  const minCells = (Math.PI * BALL_R * BALL_R * 0.5) / (GRID * GRID);
   for (let k = 0; k < white.length; k++) {
     if (!white[k] || seen[k]) continue;
     let sx = 0;
@@ -151,7 +163,7 @@ export function readTray(img: Img, h: H, ref: EmptyRef | null = null): TrayRead 
         }
       }
     }
-    if (n < minCells || n > minCells * 8) continue;
+    if (n < minCells || n > minCells * 4.4) continue;
     const pt = { x: TRAY.x0 + (sx / n) * GRID + GRID / 2, y: TRAY.y0 + (sy / n) * GRID + GRID / 2 };
     // ¿Es la bola de un agujero o la de la salida?
     let nearHole = false;
@@ -163,7 +175,7 @@ export function readTray(img: Img, h: H, ref: EmptyRef | null = null): TrayRead 
     if ((POCKET.x - pt.x) ** 2 + (POCKET.y - pt.y) ** 2 < 16 ** 2) continue;
     loose.push(pt);
   }
-  return { holes, loose, pocket };
+  return { holes, loose, pocket, busy };
 }
 
 /**
@@ -177,32 +189,41 @@ export class TrayTracker {
   private nextId = 1;
   private avg = new Float32Array(91);
   private pocketAvg = 0;
+  /** Bolas sueltas candidatas: solo se enseñan si se ven varias veces seguidas. */
+  private cand: (Pt & { id: number; seen: number; miss: number })[] = [];
 
   update(read: TrayRead) {
-    const a = 0.5;
+    if (read.busy) return; // una mano delante: nos quedamos con lo que había
+    // Lento a propósito: una bola tiene que verse ~1 segundo para contar (o para dejar de contar).
+    const a = 0.2;
     for (let n = 1; n <= 90; n++) {
       this.avg[n] = this.avg[n] * (1 - a) + read.holes[n] * a;
-      if (this.avg[n] > 0.5) this.occupied.add(n);
+      if (this.avg[n] > 0.6) this.occupied.add(n);
       else if (this.avg[n] < 0.25) this.occupied.delete(n);
     }
     this.pocketAvg = this.pocketAvg * (1 - a) + read.pocket * a;
-    if (this.pocketAvg > 0.45) this.pocket = true;
+    if (this.pocketAvg > 0.55) this.pocket = true;
     else if (this.pocketAvg < 0.2) this.pocket = false;
 
     // Cada bola suelta conserva su identidad si está cerca de donde estaba.
-    const prev = this.loose;
     const used = new Set<number>();
-    this.loose = read.loose.map((p) => {
-      let best: (Pt & { id: number }) | null = null;
+    const next: typeof this.cand = [];
+    for (const p of read.loose) {
+      let best: (typeof this.cand)[number] | null = null;
       let bestD = (STEP * 1.5) ** 2;
-      for (const q of prev) {
+      for (const q of this.cand) {
         const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
         if (d < bestD && !used.has(q.id)) [best, bestD] = [q, d];
       }
-      const id = best ? best.id : this.nextId++;
-      used.add(id);
-      return { ...p, id };
-    });
+      if (best) {
+        used.add(best.id);
+        next.push({ ...p, id: best.id, seen: best.seen + 1, miss: 0 });
+      } else next.push({ ...p, id: this.nextId++, seen: 1, miss: 0 });
+    }
+    // Las que no se han visto esta vez aguantan un poco (puede ser un parpadeo).
+    for (const q of this.cand) if (!used.has(q.id) && q.miss < 3) next.push({ ...q, miss: q.miss + 1 });
+    this.cand = next;
+    this.loose = next.filter((q) => q.seen >= 5).map(({ x, y, id }) => ({ x, y, id }));
   }
 }
 
@@ -257,7 +278,16 @@ export function findHoles(img: Img): { points: Pt[]; matched: number } | null {
   }
   // Separación entre agujeros: la bandeja mide unos 11 pasos de ancho y de alto.
   const step = Math.sqrt((x1 - x0) * (y1 - y0)) / 11;
-  const blobs0 = findHoleBlobs(img, step, { x0, y0, x1, y1 });
+  // Solo agujeros rodeados de bandeja roja (fuera hay mantel, cartones, el cuerpo del bingo…).
+  const inTray = (x: number, y: number) => {
+    const xi = Math.round(x);
+    const yi = Math.round(y);
+    return xi >= 0 && yi >= 0 && xi < w && yi < ht && comp[yi * w + xi] === best;
+  };
+  const o = step * 0.38;
+  const blobs0 = findHoleBlobs(img, step, { x0, y0, x1, y1 }).filter(
+    (b) => [inTray(b.x - o, b.y), inTray(b.x + o, b.y), inTray(b.x, b.y - o), inTray(b.x, b.y + o)].filter(Boolean).length >= 3,
+  );
   if (blobs0.length < 30) return null;
   type Blob = Pt & { n: number };
   let blobs: Blob[] = blobs0;

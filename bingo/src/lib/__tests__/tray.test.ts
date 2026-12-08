@@ -70,6 +70,15 @@ describe('bandeja', () => {
     const e2 = readTray(empty.img, empty.H, ref);
     expect([...Array(91).keys()].filter((n) => e2.holes[n] > 0.5)).toEqual([]);
     expect(e2.loose).toEqual([]);
+    // El iPhone sube la exposición un 35%: sigue sin ver bolas.
+    const bright = { ...empty.img, data: empty.img.data.map((v, i) => (i % 4 === 3 ? v : Math.min(255, v * 1.35))) as Uint8ClampedArray };
+    const e3 = readTray(bright, empty.H, ref);
+    expect([...Array(91).keys()].filter((n) => e3.holes[n] > 0.5)).toEqual([]);
+    expect(e3.loose).toEqual([]);
+    // Una mano pasa por delante: se ignora ese fotograma.
+    const hand = { ...empty.img, data: empty.img.data.slice() };
+    for (let y = 100; y < 300; y++) for (let x = 150; x < 330; x++) hand.data.set([235, 200, 180], (y * 480 + x) * 4);
+    expect(readTray(hand, empty.H, ref).busy).toBe(true);
     const withBalls = render([holeXY(5), holeXY(40), { x: 250, y: 497 }], 480, 360, true);
     const r = readTray(withBalls.img, withBalls.H, ref);
     expect([...Array(91).keys()].filter((n) => r.holes[n] > 0.5)).toEqual([5, 40]);
@@ -89,9 +98,11 @@ describe('bandeja', () => {
   it('sigue a una bola que rueda', () => {
     const t = new TrayTracker();
     let id = -1;
-    for (let x = 80; x <= 200; x += 12) {
+    let frame = 0;
+    for (let x = 80; x <= 200; x += 8) {
       const { img, H } = render([{ x, y: 498 }]);
       t.update(readTray(img, H));
+      if (++frame < 5) continue; // hasta verla varias veces no se enseña
       expect(t.loose.length).toBe(1);
       if (id < 0) id = t.loose[0].id;
       expect(t.loose[0].id).toBe(id);
