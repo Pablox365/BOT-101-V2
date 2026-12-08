@@ -1,5 +1,7 @@
 /**
- * Bingo de 90 bolas (el bingo español): cada cartón tiene 3 filas de 5 números.
+ * Bingo de 90 bolas: cada cartón tiene 3 filas y 9 columnas (una por decena:
+ * 1-9, 10-19 ... 80-90). Cada fila tiene los números que traiga el cartón
+ * (normalmente 5, pero puede tener hasta 9).
  * Línea = una fila completa. Bingo = el cartón entero.
  *
  * Todo lo de aquí es lógica pura, sin red ni pantalla, para poder probarla.
@@ -9,7 +11,7 @@ export const MAX_BALL = 90;
 
 export type Card = {
   id: string;
-  /** 3 filas de 5 números (1-90). */
+  /** 3 filas con sus números (1-90), de menor a mayor. */
   rows: number[][];
 };
 
@@ -57,6 +59,9 @@ export function newGame(code: string, config: Config = { price: 1, lineaPct: 30 
   return { code, createdAt: Date.now(), config, phase: 'lobby', drawn: [], players: {}, winners: [], rev: 1 };
 }
 
+/** Columna del cartón (0-8) que le toca a cada número: 1-9, 10-19 ... 80-90. */
+export const columnOf = (n: number) => Math.min(8, Math.floor(n / 10));
+
 export const isValidBall = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_BALL;
 
 /** Problemas de un cartón; vacío si está bien. */
@@ -64,7 +69,8 @@ export function cardProblems(card: Pick<Card, 'rows'>): string[] {
   const problems: string[] = [];
   if (card.rows.length !== 3) problems.push('Un cartón tiene 3 filas.');
   card.rows.forEach((row, i) => {
-    if (row.length !== 5) problems.push(`La fila ${i + 1} tiene ${row.length} números (deben ser 5).`);
+    if (row.length === 0) problems.push(`La fila ${i + 1} está vacía.`);
+    if (row.length > 9) problems.push(`La fila ${i + 1} tiene más de 9 números.`);
     for (const n of row) if (!isValidBall(n)) problems.push(`El ${n} no es un número de bingo (1-90).`);
   });
   const all = card.rows.flat();
@@ -231,7 +237,7 @@ export const makeId = () => crypto.randomUUID();
 export type OcrNumber = { value: number; x: number; y: number; h: number };
 
 /**
- * Coloca los números reconocidos en una foto en 3 filas de 5.
+ * Coloca los números reconocidos en una foto en 3 filas.
  * Usa la posición vertical para separar las filas (los dos saltos más grandes)
  * y la horizontal para ordenarlos. Lo que no cuadre lo corrige la persona.
  */
@@ -268,7 +274,7 @@ export function numbersToRows(found: OcrNumber[]): number[][] {
   return groups.slice(0, 3).map((g) =>
     g
       .sort((a, b) => a.x - b.x)
-      .slice(0, 5)
+      .slice(0, 9)
       .map((n) => n.value),
   );
 }

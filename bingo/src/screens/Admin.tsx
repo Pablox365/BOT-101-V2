@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { BallCamera } from '../components/BallCamera';
+import { CalibrateSheet, CamMini } from '../components/CameraViews';
 import { IconBack, IconBall, IconCamera, IconMic, IconQr, IconShare, IconSound, IconUndo, IconUsers } from '../components/icons';
 import { Machine } from '../components/Machine';
 import { Ball, Board, CardView, Conn, LastBalls, Qr, Section } from '../components/ui';
@@ -26,7 +26,10 @@ import {
 } from '../lib/game';
 import { loadAdmin, loadPref, saveAdmin, savePref, sayNumber, vibrate } from '../lib/local';
 import { useChannel, type Msg } from '../lib/realtime';
+import { loadCalib, saveCalib, useTableCamera, type Calib, type TrackSnapshot } from '../lib/useTableCamera';
 import { useVoice, voiceSupported } from '../lib/useVoice';
+
+type From = 'cam' | 'voz' | 'mano' | 'hueco';
 
 type Tab = 'juego' | 'jugadores' | 'qr';
 
@@ -56,10 +59,14 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
   const [rolling, setRolling] = useState(false);
   const [rollId, setRollId] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
-  /** Número que se propone (de la cámara, la voz o tocando el dibujo) y espera confirmación. */
-  const [pick, setPick] = useState<{ n: number; from: 'cam' | 'voz' | 'mano' } | null>(null);
-  const [countdown, setCountdown] = useState(0);
-  const rejected = useRef<number | null>(null);
+  /** Aviso de la última bola cantada, con «Deshacer». */
+  const [toast, setToast] = useState<{ n: number; from: From; id: number } | null>(null);
+  const [calibOpen, setCalibOpen] = useState(false);
+  const [calib, setCalib] = useState<Calib | null>(loadCalib);
+  const [camDevice, setCamDevice] = useState<string | undefined>(() => calib?.deviceId ?? localStorage.getItem('bingo:camDevice') ?? undefined);
+  const [track, setTrack] = useState<TrackSnapshot | null>(null);
+  /** Números deshechos: la cámara no los vuelve a cantar hasta pasado un rato. */
+  const rejected = useRef(new Map<number, number>());
   const [sound, setSound] = useState(() => loadPref('sound', true));
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const stateRef = useRef(state);
@@ -115,42 +122,34 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
     prevBall.current = lastBall;
   }, [lastBall, sound]);
 
-  const draw = useCallback(
-    (n: number) => {
-      setState((s) => drawBall(s, n));
-      setRolling(false);
-      setPick(null);
-      rejected.current = null;
-    },
-    [],
-  );
-
   const rollingRef = useRef(rolling);
   rollingRef.current = rolling;
-  const pickRef = useRef(pick);
-  pickRef.current = pick;
 
-  /** La cámara o la voz creen haber visto/oído un número. */
-  const propose = useCallback((n: number, from: 'cam' | 'voz') => {
+  /** Canta una bola al momento (sin preguntar) y deja un aviso para deshacerla. */
+  const draw = useCallback((n: number, from: From) => {
     const s = stateRef.current;
-    if (s.drawn.includes(n) || s.phase === 'done' || pickRef.current) return;
-    // Si dijiste "ese no", la cámara no insiste con el mismo número; la voz sí puede.
-    if (from === 'cam' && n === rejected.current) return;
-    setPick({ n, from });
-    // Si acabas de soltar una bola o lo has cantado tú, se confirma solo tras una cuenta atrás.
-    setCountdown(rollingRef.current || from === 'voz' ? 3 : 0);
+    if (s.drawn.includes(n) || s.phase === 'done') return;
+    if ((rejected.current.get(n) ?? 0) > Date.now() && from !== 'mano') return;
+    setState((st) => drawBall(st, n));
+    setRolling(false);
+    setToast({ n, from, id: Date.now() });
   }, []);
 
-  const voice = useVoice(listen && state.phase !== 'done', (n) => propose(n, 'voz'));
+  const undoLast = () => {
+    const n = stateRef.current.drawn[stateRef.current.drawn.length - 1];
+    if (n === undefined) return;
+    rejected.current.set(n, Date.now() + 8000);
+    setState(undoBall);
+    setToast(null);
+  };
 
   useEffect(() => {
-    if (!pick || countdown <= 0) return;
-    const t = setTimeout(() => {
-      if (countdown === 1) draw(pick.n);
-      else setCountdown(countdown - 1);
-    }, 1000);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
-  }, [pick, countdown, draw]);
+  }, [toast]);
+
+  const voice = useVoice(listen && state.phase !== 'done', (n) => draw(n, 'voz'));
 
   const startRoll = () => {
     setRolling(true);
@@ -162,11 +161,65 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
     send({ t: 'rolling', on: false });
   };
 
+  // Lo que ve la cámara en la bandeja.
+  const trackMemo = useRef({ pocket: false, seenEmpty: new Set<number>(), since: new Map<number, number>() });
+  const onTrack = useCallback(
+    (t: TrackSnapshot) => {
+      setTrack(t);
+      const m = trackMemo.current;
+      const s = stateRef.current;
+      if (s.phase === 'done') return;
+      // Ha llegado una bola a la salida: empieza a "salir bola" sola.
+      if (t.pocket && !m.pocket && !rollingRef.current) {
+        setRolling(true);
+        setRollId((r) => r + 1);
+        send({ t: 'rolling', on: true });
+      }
+      m.pocket = t.pocket;
+      // Bola puesta en un agujero que no había salido = esa es la bola que ha salido.
+      // Solo si antes vimos ese agujero vacío y no falta ninguna otra bola (si no, es que se ha movido).
+      const now = Date.now();
+      const current = s.drawn[s.drawn.length - 1];
+      const missing = s.drawn.some((n) => n !== current && !t.occupied.has(n));
+      for (let n = 1; n <= 90; n++) {
+        if (!t.occupied.has(n)) {
+          m.seenEmpty.add(n);
+          m.since.delete(n);
+          continue;
+        }
+        if (s.drawn.includes(n) || !m.seenEmpty.has(n)) continue;
+        if (!m.since.has(n)) m.since.set(n, now);
+        if (!missing && now - m.since.get(n)! > 500) draw(n, 'hueco');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draw],
+  );
+  useEffect(() => {
+    if (!camera || !calib) {
+      setTrack(null);
+      trackMemo.current = { pocket: false, seenEmpty: new Set(), since: new Map() };
+    }
+  }, [camera, calib]);
+
+  const cam = useTableCamera({
+    on: camera && state.phase !== 'done',
+    deviceId: camDevice,
+    calib,
+    onRead: (n) => draw(n, 'cam'),
+    onTrack,
+  });
+
   const players = Object.values(state.players).sort((a, b) => a.joinedAt - b.joinedAt);
   const pr = prizes(state);
   const pending = pendingWins(state).filter((w) => !dismissed.has(`${state.phase}:${w.cardId}`));
   const joinUrl = `${location.origin}${location.pathname}#/j/${code}`;
   const camUrl = `${location.origin}${location.pathname}#/cam/${code}/${adminKey}`;
+
+  // Avisos de la cámara sobre la bandeja.
+  const current = state.drawn[state.drawn.length - 1];
+  const missing = track ? state.drawn.filter((n) => n !== current && !track.occupied.has(n)) : [];
+  const intruders = track ? [...track.occupied].filter((n) => !state.drawn.includes(n)) : [];
 
   const cardLabel = (p: Player, cardId: string) => {
     const i = p.cards.findIndex((c) => c.id === cardId);
@@ -246,20 +299,25 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
               drawn={state.drawn}
               rolling={rolling}
               rollId={rollId}
-              onHole={state.phase === 'done' ? undefined : (n) => !state.drawn.includes(n) && (setPick({ n, from: 'mano' }), setCountdown(0))}
+              track={track}
+              onHole={state.phase === 'done' ? undefined : (n) => draw(n, 'mano')}
             />
             <p className="hint">
-              {rolling
-                ? (() => {
-                    const t = [camera && 'enséñale la bola a la cámara', listen && 'cántala', 'toca su agujero'].filter(Boolean) as string[];
-                    const txt = t.length > 1 ? `${t.slice(0, -1).join(', ')} o ${t[t.length - 1]}` : t[0];
-                    return txt.charAt(0).toUpperCase() + txt.slice(1);
-                  })()
-                : lastBall !== null && state.phase !== 'done'
-                  ? `Pon el ${lastBall} en el agujero que parpadea`
-                  : state.phase === 'done'
-                    ? '¡Enhorabuena a los ganadores!'
-                    : 'Pulsa «Sacar bola» cuando caiga la primera'}
+              {missing.length > 0
+                ? `Falta${missing.length > 1 ? 'n' : ''} en su sitio: ${missing.join(', ')}`
+                : intruders.length > 0 && !rolling
+                  ? `Hay una bola en el ${intruders.join(', ')} que no ha salido`
+                  : rolling
+                    ? (() => {
+                        const t = [camera && 'enséñale la bola a la cámara', listen && 'cántala', 'toca su agujero'].filter(Boolean) as string[];
+                        const txt = t.length > 1 ? `${t.slice(0, -1).join(', ')} o ${t[t.length - 1]}` : t[0];
+                        return txt.charAt(0).toUpperCase() + txt.slice(1);
+                      })()
+                    : lastBall !== null && state.phase !== 'done' && !(track && track.occupied.has(lastBall))
+                      ? `Pon el ${lastBall} en el agujero azul`
+                      : state.phase === 'done'
+                        ? '¡Enhorabuena a los ganadores!'
+                        : 'Saca una bola'}
             </p>
 
             <Winners state={state} />
@@ -308,7 +366,25 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
             {listen && state.phase !== 'done' && (
               <div className="heard">{voice.error || (voice.heard ? `«${voice.heard}»` : 'Te escucho…')}</div>
             )}
-            {camera && state.phase !== 'done' && <BallCamera mini onRead={(n) => propose(n, 'cam')} />}
+            {camera && state.phase !== 'done' && (
+              <CamMini
+                video={cam.video}
+                ball={cam.seeing.ball || !!track?.pocket}
+                label={
+                  cam.state === 'error'
+                    ? 'Error'
+                    : cam.state !== 'ready'
+                      ? 'Cargando…'
+                      : cam.seeing.n
+                        ? `Veo el ${cam.seeing.n}`
+                        : calib
+                          ? 'Ajustar'
+                          : 'Ajústame'
+                }
+                onTap={() => setCalibOpen(true)}
+              />
+            )}
+            {camera && cam.state === 'error' && <p className="warn">{cam.error}</p>}
 
             <Section
               title="Han salido"
@@ -414,34 +490,37 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
         ))}
       </nav>
 
-      {pick !== null && (
-        <div className="sheet" onClick={() => setPick(null)}>
-          <div className="sheet__body" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet__grab" />
-            <span className="muted small">
-              {pick.from === 'cam' ? 'La cámara ve' : pick.from === 'voz' ? 'He oído' : '¿Ha salido?'}
-            </span>
-            <Ball n={pick.n} size={128} fresh />
-            {countdown > 0 && (
-              <div className="countdown">
-                <i style={{ animationDuration: '3s' }} key={pick.n} />
-              </div>
-            )}
-            <button type="button" className="btn btn--primary btn--block" onClick={() => draw(pick.n)}>
-              Sale el {pick.n}
-            </button>
-            <button
-              type="button"
-              className="btn btn--plain"
-              onClick={() => {
-                rejected.current = pick.n;
-                setPick(null);
-              }}
-            >
-              No es ese
-            </button>
+      {toast && (
+        <div key={toast.id} className={`toast${camera && state.phase !== 'done' ? ' toast--cam' : ''}`}>
+          <Ball n={toast.n} size={40} />
+          <div className="toast__text">
+            <b>Ha salido el {toast.n}</b>
+            <span>{{ cam: 'Lo ha visto la cámara', voz: 'Te he oído', mano: 'Lo has tocado', hueco: 'La has puesto en su agujero' }[toast.from]}</span>
           </div>
+          <button type="button" className="chip" onClick={undoLast}>
+            Deshacer
+          </button>
         </div>
+      )}
+
+      {calibOpen && (
+        <CalibrateSheet
+          video={cam.video}
+          devices={cam.devices}
+          deviceId={camDevice}
+          onDevice={(id) => {
+            setCamDevice(id);
+            localStorage.setItem('bingo:camDevice', id);
+          }}
+          calib={calib}
+          track={track}
+          onSave={(c) => {
+            const withDev = c ? { ...c, deviceId: camDevice } : null;
+            saveCalib(withDev);
+            setCalib(withDev);
+          }}
+          onClose={() => setCalibOpen(false)}
+        />
       )}
     </div>
   );

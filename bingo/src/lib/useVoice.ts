@@ -36,13 +36,31 @@ export function useVoice(on: boolean, onNumber: (n: number) => void) {
     rec.lang = 'es-ES';
     rec.continuous = true;
     rec.interimResults = true;
+    // No esperamos a que el iPhone cierre la frase: en cuanto lo que va oyendo
+    // contiene un número y no cambia en un momento, lo damos por bueno.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: number | null = null;
+    let last = { n: -1, at: 0 };
+    const fire = (n: number) => {
+      clearTimeout(timer);
+      pending = null;
+      if (n === last.n && Date.now() - last.at < 4000) return; // ya lo hemos dicho
+      last = { n, at: Date.now() };
+      cb.current(n);
+    };
     rec.onresult = (e) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const text = e.results[i][0].transcript;
         setHeard(text);
+        const n = parseSpokenNumber(text);
+        if (n === null) continue;
         if (e.results[i].isFinal) {
-          const n = parseSpokenNumber(text);
-          if (n !== null) cb.current(n);
+          fire(n);
+        } else if (n !== pending) {
+          // "setenta" puede convertirse en "setenta y siete": esperamos un pelín.
+          pending = n;
+          clearTimeout(timer);
+          timer = setTimeout(() => fire(n), n % 10 === 0 && n >= 20 ? 550 : 250);
         }
       }
     };
@@ -67,6 +85,7 @@ export function useVoice(on: boolean, onNumber: (n: number) => void) {
     tryStart();
     return () => {
       stopped = true;
+      clearTimeout(timer);
       rec.onend = null;
       rec.stop();
     };

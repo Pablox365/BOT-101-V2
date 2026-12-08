@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import { useEffect, useState, type ReactNode } from 'react';
 
-import { cardProgress, MAX_BALL, type Card } from '../lib/game';
+import { cardProgress, columnOf, MAX_BALL, type Card } from '../lib/game';
 import type { ConnStatus } from '../lib/realtime';
 
 export function Ball({ n, size = 64, fresh = false }: { n: number | null; size?: number; fresh?: boolean }) {
@@ -72,18 +72,27 @@ export function CardView({ card, drawn, index, label }: { card: Card; drawn: num
               ? `¡Línea! · faltan ${prog.missingBingo} para bingo`
               : prog.missingLinea <= 2
                 ? `¡Te ${prog.missingLinea === 1 ? 'falta 1' : 'faltan 2'} para línea!`
-                : `${prog.hits}/15`}
+                : `${prog.hits}/${prog.hits + prog.missingBingo}`}
         </span>
       </div>
-      {card.rows.map((row, r) => (
-        <div key={r} className={`card__row${prog.rowHits[r] === row.length ? ' full' : ''}`}>
-          {row.map((n) => (
-            <span key={n} className={`card__n${set.has(n) ? ' on' : ''}${n === last ? ' last' : ''}`}>
-              {n}
-            </span>
-          ))}
-        </div>
-      ))}
+      {card.rows.map((row, r) => {
+        // 9 casillas: cada número en la columna de su decena, como en el de papel.
+        const cells: (number | null)[] = Array(9).fill(null);
+        for (const n of row) if (cells[columnOf(n)] === null) cells[columnOf(n)] = n;
+        return (
+          <div key={r} className={`card__row${prog.rowHits[r] === row.length ? ' full' : ''}`}>
+            {cells.map((n, c) =>
+              n === null ? (
+                <span key={c} className="card__n card__n--empty" />
+              ) : (
+                <span key={c} className={`card__n${set.has(n) ? ' on' : ''}${n === last ? ' last' : ''}`}>
+                  {n}
+                </span>
+              ),
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

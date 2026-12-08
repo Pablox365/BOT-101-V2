@@ -60,21 +60,30 @@ const ballCanvas = typeof document !== 'undefined' ? document.createElement('can
 
 export type BallRead = { ball: boolean; n: number | null };
 
+/** Zona a leer, en fracciones de la imagen (`side`, del ancho). */
+export type Crop = { cx: number; cy: number; side: number };
+
 /**
  * Lee el número de la bola que hay en el centro del vídeo (dentro del círculo).
  * Solo lee si ve una bola blanca: así no le lían los números impresos en la
  * bandeja. `ball` dice si hay una bola delante; `n`, el número si está seguro.
+ * Con `crop` lee otra zona (p. ej. la salida de las bolas).
  */
-export async function readBall(video: HTMLVideoElement, guide = 0.6): Promise<BallRead> {
+export async function readBall(video: HTMLVideoElement, crop?: Crop): Promise<BallRead> {
   if (!ballCanvas || !video.videoWidth) return { ball: false, n: null };
   const vw = video.videoWidth;
   const vh = video.videoHeight;
-  const side = Math.min(vw, vh) * guide;
+  // Por defecto, el círculo del centro (60% del lado corto).
+  const side = crop ? crop.side * vw : Math.min(vw, vh) * 0.6;
+  const cx = crop ? crop.cx * vw : vw / 2;
+  const cy = crop ? crop.cy * vh : vh / 2;
   const SIZE = 200;
   ballCanvas.width = SIZE;
   ballCanvas.height = SIZE;
   const ctx = ballCanvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, SIZE, SIZE);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.drawImage(video, cx - side / 2, cy - side / 2, side, side, 0, 0, SIZE, SIZE);
   const img = ctx.getImageData(0, 0, SIZE, SIZE);
   const box = isolateBall(img.data, SIZE);
   if (!box) return { ball: false, n: null };
@@ -84,19 +93,19 @@ export async function readBall(video: HTMLVideoElement, guide = 0.6): Promise<Ba
   const out = ballOut;
   const bw = box.x1 - box.x0 + 1;
   const bh = box.y1 - box.y0 + 1;
-  const scale = 160 / Math.max(bw, bh);
-  out.width = Math.round(bw * scale) + 40;
-  out.height = Math.round(bh * scale) + 40;
+  const scale = 140 / Math.max(bw, bh);
+  out.width = Math.round(bw * scale) + 32;
+  out.height = Math.round(bh * scale) + 32;
   const octx = out.getContext('2d', { willReadFrequently: true })!;
   octx.fillStyle = '#fff';
   octx.fillRect(0, 0, out.width, out.height);
-  octx.drawImage(ballCanvas, box.x0, box.y0, bw, bh, 20, 20, bw * scale, bh * scale);
+  octx.drawImage(ballCanvas, box.x0, box.y0, bw, bh, 16, 16, bw * scale, bh * scale);
 
   const w = await preloadBallReader();
   const { data } = await w.recognize(out);
   const text = data.text.replace(/\D/g, '');
   const n = Number(text);
-  if (text.length >= 1 && text.length <= 2 && data.confidence >= 55 && isValidBall(n)) return { ball: true, n };
+  if (text.length >= 1 && text.length <= 2 && data.confidence >= 60 && isValidBall(n)) return { ball: true, n };
   return { ball: true, n: null };
 }
 

@@ -1,7 +1,7 @@
 import { IconCamera } from './icons';
 import { useEffect, useRef, useState } from 'react';
 
-import { cardProblems } from '../lib/game';
+import { cardProblems, columnOf } from '../lib/game';
 import { readCard } from '../lib/ocr';
 
 type Props = {
@@ -12,10 +12,21 @@ type Props = {
   onBack?: () => void;
 };
 
-const emptyRows = () => [0, 1, 2].map(() => Array<string>(5).fill(''));
+const COLS = 9;
+const emptyRows = () => [0, 1, 2].map(() => Array<string>(COLS).fill(''));
 
+/** Pone cada número en su columna (por decenas), como en el cartón de papel. */
 const toText = (rows: number[][]) =>
-  [0, 1, 2].map((r) => Array.from({ length: 5 }, (_, i) => (rows[r]?.[i] ? String(rows[r][i]) : '')));
+  [0, 1, 2].map((r) => {
+    const cells = Array<string>(COLS).fill('');
+    for (const n of rows[r] ?? []) {
+      const c = columnOf(n);
+      if (!cells[c]) cells[c] = String(n);
+    }
+    return cells;
+  });
+
+const HEAD = ['1', '10', '20', '30', '40', '50', '60', '70', '80'];
 
 /** Foto del cartón → números reconocidos → la persona los revisa. */
 export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
@@ -43,15 +54,11 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
     setMode('edit');
     try {
       const rows = await readCard(file, rot, setProgress);
-      const count = rows.flat().length;
-      setCells(toText(rows));
-      if (count < 15) {
-        setError(
-          count === 0
-            ? 'No he podido leer números. Prueba con más luz, de frente, o escríbelos tú.'
-            : `He leído ${count} de 15. Completa los que faltan.`,
-        );
-      }
+      const text = toText(rows);
+      const count = text.flat().filter(Boolean).length;
+      setCells(text);
+      if (count === 0) setError('No he podido leer números. Prueba con más luz, de frente, o escríbelos tú.');
+      else if (count < 15) setError(`He leído ${count} números. Revisa si falta alguno.`);
     } catch (e) {
       console.error(e);
       setError('No he podido leer la foto (¿hay internet?). Escribe los números a mano.');
@@ -67,12 +74,22 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
     void scan(f, null);
   };
 
-  const rows = cells.map((r) => r.map((v) => Number(v)).filter((v) => v > 0));
-  const problems = cells.some((r) => r.some((v) => v === '')) ? [] : cardProblems({ rows });
-  const complete = cells.every((r) => r.every((v) => v !== '')) && problems.length === 0;
+  const rows = cells.map((r) => r.map((v) => Number(v)).filter((v) => v > 0).sort((a, b) => a - b));
+  const wrongCol = cells.flatMap((r) => r.map((v, c) => (v && Number(v) > 0 && columnOf(Number(v)) !== c ? Number(v) : null))).filter((v): v is number => v !== null);
+  const problems = [
+    ...cardProblems({ rows }),
+    ...wrongCol.map((n) => `El ${n} va en la columna del ${HEAD[columnOf(n)]}.`),
+  ];
+  const complete = problems.length === 0;
 
   const setCell = (r: number, c: number, v: string) => {
     const clean = v.replace(/\D/g, '').slice(0, 2);
+    const n = Number(clean);
+    // Si escribe un número de otra decena, lo llevamos a su columna.
+    if (clean.length === 2 && n >= 1 && n <= 90 && columnOf(n) !== c && !cells[r][columnOf(n)]) {
+      setCells((prev) => prev.map((row, i) => (i === r ? row.map((x, j) => (j === columnOf(n) ? clean : j === c ? '' : x)) : row)));
+      return;
+    }
     setCells((prev) => prev.map((row, i) => (i === r ? row.map((x, j) => (j === c ? clean : x)) : row)));
   };
 
@@ -145,6 +162,11 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
           {error && <p className="warn">{error}</p>}
 
           <div className="grid-edit" aria-busy={busy}>
+            <div className="grid-edit__row grid-edit__head">
+              {HEAD.map((h) => (
+                <span key={h}>{h}</span>
+              ))}
+            </div>
             {cells.map((row, r) => (
               <div key={r} className="grid-edit__row">
                 {row.map((v, c) => (
@@ -153,15 +175,16 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
                     inputMode="numeric"
                     pattern="[0-9]*"
                     value={v}
-                    placeholder="·"
-                    aria-label={`Fila ${r + 1}, número ${c + 1}`}
+                    placeholder=""
+                    aria-label={`Fila ${r + 1}, columna del ${HEAD[c]}`}
+                    className={v && columnOf(Number(v)) !== c ? 'bad' : ''}
                     onChange={(e) => setCell(r, c, e.target.value)}
                   />
                 ))}
               </div>
             ))}
           </div>
-          <p className="muted small">3 filas de 5 números, tal y como están en el cartón.</p>
+          <p className="muted small">Igual que en el cartón: 3 filas y 9 columnas. Deja vacías las casillas sin número.</p>
           {problems.map((p) => (
             <p key={p} className="warn">
               {p}
