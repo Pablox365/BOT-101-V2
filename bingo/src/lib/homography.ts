@@ -23,6 +23,30 @@ export function solveHomography(src: Pt[], dst: Pt[]): H | null {
   return h ? [...h, 1] : null;
 }
 
+/** Homografía por mínimos cuadrados con muchos puntos (más precisa que con 4). */
+export function fitHomography(src: Pt[], dst: Pt[]): H | null {
+  if (src.length < 4) return null;
+  const K = 400; // escala para que los números no se disparen
+  const N = Array.from({ length: 8 }, () => new Array(8).fill(0));
+  const r = new Array(8).fill(0);
+  const add = (row: number[], v: number) => {
+    for (let i = 0; i < 8; i++) {
+      r[i] += row[i] * v;
+      for (let j = 0; j < 8; j++) N[i][j] += row[i] * row[j];
+    }
+  };
+  src.forEach((p, i) => {
+    const x = p.x / K;
+    const y = p.y / K;
+    const { x: u, y: v } = dst[i];
+    add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
+    add([0, 0, 0, x, y, 1, -v * x, -v * y], v);
+  });
+  const h = solve(N, r);
+  if (!h) return null;
+  return [h[0] / K, h[1] / K, h[2], h[3] / K, h[4] / K, h[5], h[6] / K, h[7] / K, 1];
+}
+
 export function applyH(h: H, x: number, y: number): Pt {
   const w = h[6] * x + h[7] * y + h[8];
   return { x: (h[0] * x + h[1] * y + h[2]) / w, y: (h[3] * x + h[4] * y + h[5]) / w };

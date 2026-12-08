@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { applyH } from '../lib/homography';
 import { CALIB_HOLES, holeXY, POCKET } from '../lib/tray';
-import { calibH, camName, type CamDevice, type Calib, type TrackSnapshot } from '../lib/useTableCamera';
+import { calibH, camName, parkVideo, type CamDevice, type Calib, type ScanResult, type TrackSnapshot } from '../lib/useTableCamera';
 
 /** Coloca el <video> de la cámara (que es siempre el mismo) dentro de este hueco. */
 function VideoHost({ video, className }: { video: HTMLVideoElement; className?: string }) {
@@ -13,7 +13,8 @@ function VideoHost({ video, className }: { video: HTMLVideoElement; className?: 
     el.appendChild(video);
     void video.play().catch(() => {});
     return () => {
-      if (video.parentElement === el) el.removeChild(video);
+      // No lo dejamos suelto: Safari dejaría de darle imágenes (se "congela").
+      if (video.parentElement === el) parkVideo(video);
     };
   }, [video]);
   return <div ref={host} className={className} />;
@@ -60,6 +61,9 @@ export function CalibrateSheet({
   track,
   onSave,
   onClose,
+  onScan,
+  hasEmpty,
+  first = false,
 }: {
   video: HTMLVideoElement;
   devices: CamDevice[];
@@ -69,8 +73,32 @@ export function CalibrateSheet({
   track: TrackSnapshot | null;
   onSave: (c: Calib | null) => void;
   onClose: () => void;
+  onScan: () => Promise<ScanResult>;
+  hasEmpty: boolean;
+  /** Primera vez: se explica paso a paso y no se puede cerrar sin escanear (solo saltar). */
+  first?: boolean;
 }) {
   const [points, setPoints] = useState(calib?.points ?? DEFAULT_POINTS);
+  const [touched, setTouched] = useState(false);
+  const [scan, setScan] = useState<'idle' | 'busy' | 'ok' | 'manual'>(calib && hasEmpty ? 'ok' : 'idle');
+  const [matched, setMatched] = useState(0);
+  const ready = hasEmpty && (!!calib || touched);
+
+  const doScan = async () => {
+    setScan('busy');
+    const r = await onScan();
+    if (r.points) {
+      setPoints(r.points);
+      setMatched(r.matched);
+      setScan('ok');
+    } else setScan('manual');
+    setTouched(true);
+  };
+  // 90° más: por si el móvil mira el bingo de lado o desde el otro lado.
+  const rotate = () => {
+    setPoints(([p1, p10, p81, p90]) => [p81, p1, p90, p10]);
+    setTouched(true);
+  };
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<number | null>(null);
   const h = calibH({ points });
@@ -85,10 +113,11 @@ export function CalibrateSheet({
 
   // Mientras se ajusta, el seguimiento usa los puntos que se están moviendo.
   useEffect(() => {
+    if (!touched) return;
     const t = setTimeout(() => onSave({ deviceId, points }), 120);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points]);
+  }, [points, touched]);
 
   const move = (e: React.PointerEvent) => {
     if (drag.current === null || !box.current) return;
@@ -96,6 +125,7 @@ export function CalibrateSheet({
     const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
     setPoints((p) => p.map((q, i) => (i === drag.current ? { x, y } : q)));
+    setTouched(true);
   };
 
   const backCams = devices.filter((d) => !/front|frontal|delantera/i.test(d.label));
@@ -104,10 +134,10 @@ export function CalibrateSheet({
     <div className="calib">
       <div className="calib__top">
         <button type="button" className="chip" onClick={onClose}>
-          Cerrar
+          {first ? 'Saltar' : 'Cerrar'}
         </button>
-        <b>Ajustar cámara</b>
-        <button type="button" className="chip chip--primary" onClick={onClose}>
+        <b>{first ? 'Primero, el bingo' : 'Cámara del bingo'}</b>
+        <button type="button" className="chip chip--primary" onClick={onClose} disabled={!ready}>
           Listo
         </button>
       </div>
@@ -131,8 +161,9 @@ export function CalibrateSheet({
         onPointerCancel={() => (drag.current = null)}
       >
         <VideoHost video={video} className="calib__video" />
+        {scan === 'busy' && <div className="calib__scanning" />}
         <svg className="calib__overlay" viewBox="0 0 1 1" preserveAspectRatio="none">
-          {h &&
+          {h && scan !== 'idle' && scan !== 'busy' &&
             Array.from({ length: 90 }, (_, i) => i + 1).map((n) => {
               const p = applyH(h, holeXY(n).x, holeXY(n).y);
               const on = track?.occupied.has(n);
@@ -147,13 +178,13 @@ export function CalibrateSheet({
                 />
               );
             })}
-          {h &&
+          {h && scan !== 'idle' && scan !== 'busy' &&
             (() => {
               const p = applyH(h, POCKET.x, POCKET.y);
               return <ellipse cx={p.x} cy={p.y} rx={0.016} ry={0.016 * ratio} className={track?.pocket ? 'calib__hole calib__hole--on' : 'calib__hole'} />;
             })()}
         </svg>
-        {points.map((p, i) => (
+        {scan !== 'idle' && scan !== 'busy' && points.map((p, i) => (
           <div
             key={i}
             className="calib__handle"
@@ -170,10 +201,42 @@ export function CalibrateSheet({
         ))}
       </div>
 
-      <p className="muted small center-text">
-        Deja el iPhone fijo viendo todo el bingo (mejor con 0,5x). Arrastra cada marca encima de su agujero: 1, 10, 81 y 90. Los puntos
-        deben caer en todos los agujeros; los que tengan bola se ven en blanco.
-      </p>
+      {scan === 'idle' || scan === 'busy' ? (
+        <>
+          <ol className="calib__steps">
+            <li>Deja el móvil fijo mirando todo el bingo (mejor con 0,5x).</li>
+            <li>Quita todas las bolas de la bandeja.</li>
+            <li>Pulsa escanear y no toques nada un segundo.</li>
+          </ol>
+          <button type="button" className="btn btn--primary" onClick={doScan} disabled={scan === 'busy'}>
+            {scan === 'busy' ? 'Escaneando…' : 'Escanear el bingo'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="calib__msg">
+            {scan === 'ok'
+              ? matched
+                ? `✓ He encontrado ${matched} agujeros. Mira que los puntos azules caen en los agujeros; si no, arrastra las marcas 1, 10, 81 y 90.`
+                : 'Mira que los puntos azules caen en los agujeros; si no, arrastra las marcas 1, 10, 81 y 90.'
+              : 'No encuentro bien los agujeros. Arrastra cada marca encima de su agujero: 1, 10, 81 y 90.'}
+          </p>
+          <div className="row row--center">
+            <button type="button" className="chip" onClick={rotate}>
+              Girar números
+            </button>
+            <button type="button" className="chip" onClick={doScan}>
+              Escanear otra vez
+            </button>
+          </div>
+          {ready && (
+            <button type="button" className="btn btn--primary" onClick={onClose}>
+              {first ? 'Listo, a invitar' : 'Listo'}
+            </button>
+          )}
+          <p className="muted small center-text">Las bolas que vea en los agujeros salen en blanco. Si mueves el móvil, vuelve a escanear.</p>
+        </>
+      )}
       {calib && (
         <button
           type="button"

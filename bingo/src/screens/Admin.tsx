@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CalibrateSheet, CamMini } from '../components/CameraViews';
 import { IconBack, IconBall, IconCamera, IconMic, IconQr, IconShare, IconSound, IconUndo, IconUsers } from '../components/icons';
-import { Machine } from '../components/Machine';
+import { holeXY, Machine } from '../components/Machine';
 import { Ball, Board, CardView, Conn, LastBalls, Qr, Section } from '../components/ui';
 import {
   cardProgress,
@@ -26,7 +26,7 @@ import {
 } from '../lib/game';
 import { loadAdmin, loadPref, saveAdmin, savePref, sayNumber, vibrate } from '../lib/local';
 import { useChannel, type Msg } from '../lib/realtime';
-import { loadCalib, saveCalib, useTableCamera, type Calib, type TrackSnapshot } from '../lib/useTableCamera';
+import { hasSetup, loadCalib, saveCalib, useTableCamera, type Calib, type TrackSnapshot } from '../lib/useTableCamera';
 import { useVoice, voiceSupported } from '../lib/useVoice';
 
 type From = 'cam' | 'voz' | 'mano' | 'hueco';
@@ -54,14 +54,18 @@ export function Admin({ code }: { code: string }) {
 function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string; initial: GameState }) {
   const [state, setState] = useState(initial);
   const [tab, setTab] = useState<Tab>(Object.keys(initial.players).length ? 'juego' : 'qr');
-  const [camera, setCamera] = useState(() => loadPref('camera', false));
+  const [camera, setCamera] = useState(() => loadPref('camera', false) || (!hasSetup() && !loadPref('setupSkipped', false)));
   const [listen, setListen] = useState(() => loadPref('listen', false));
   const [rolling, setRolling] = useState(false);
   const [rollId, setRollId] = useState(0);
   const [showBoard, setShowBoard] = useState(false);
   /** Aviso de la última bola cantada, con «Deshacer». */
   const [toast, setToast] = useState<{ n: number; from: From; id: number } | null>(null);
-  const [calibOpen, setCalibOpen] = useState(false);
+  // Primera vez: antes de invitar, escanear el bingo con la cámara.
+  const [firstSetup, setFirstSetup] = useState(
+    () => !hasSetup() && !loadPref('setupSkipped', false) && initial.drawn.length === 0,
+  );
+  const [calibOpen, setCalibOpen] = useState(firstSetup);
   const [calib, setCalib] = useState<Calib | null>(loadCalib);
   const [camDevice, setCamDevice] = useState<string | undefined>(() => calib?.deviceId ?? localStorage.getItem('bingo:camDevice') ?? undefined);
   const [track, setTrack] = useState<TrackSnapshot | null>(null);
@@ -219,6 +223,23 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
   // Avisos de la cámara sobre la bandeja.
   const current = state.drawn[state.drawn.length - 1];
   const missing = track ? state.drawn.filter((n) => n !== current && !track.occupied.has(n)) : [];
+  // Si una bola se ha salido de su agujero, la bola suelta más cercana es esa: le ponemos su número.
+  const shownTrack = useMemo(() => {
+    if (!track || !missing.length) return track;
+    const left = [...missing];
+    const loose = track.loose.map((b) => {
+      if (!left.length) return b;
+      let bi = 0;
+      let bd = Infinity;
+      left.forEach((n, i) => {
+        const d = Math.hypot(holeXY(n).x - b.x, holeXY(n).y - b.y);
+        if (d < bd) [bi, bd] = [i, d];
+      });
+      return { ...b, n: left.splice(bi, 1)[0] };
+    });
+    return { ...track, loose };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track, missing.join()]);
   const intruders = track ? [...track.occupied].filter((n) => !state.drawn.includes(n)) : [];
 
   const cardLabel = (p: Player, cardId: string) => {
@@ -299,7 +320,7 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
               drawn={state.drawn}
               rolling={rolling}
               rollId={rollId}
-              track={track}
+              track={shownTrack}
               onHole={state.phase === 'done' ? undefined : (n) => draw(n, 'mano')}
             />
             <p className="hint">
@@ -366,7 +387,7 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
             {listen && state.phase !== 'done' && (
               <div className="heard">{voice.error || (voice.heard ? `«${voice.heard}»` : 'Te escucho…')}</div>
             )}
-            {camera && state.phase !== 'done' && (
+            {camera && state.phase !== 'done' && !calibOpen && (
               <CamMini
                 video={cam.video}
                 ball={cam.seeing.ball || !!track?.pocket}
@@ -377,9 +398,9 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
                       ? 'Cargando…'
                       : cam.seeing.n
                         ? `Veo el ${cam.seeing.n}`
-                        : calib
+                        : calib && cam.hasEmpty
                           ? 'Ajustar'
-                          : 'Ajústame'
+                          : 'Escanear'
                 }
                 onTap={() => setCalibOpen(true)}
               />
@@ -519,7 +540,20 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
             saveCalib(withDev);
             setCalib(withDev);
           }}
-          onClose={() => setCalibOpen(false)}
+          onClose={() => {
+            setCalibOpen(false);
+            if (firstSetup) {
+              setFirstSetup(false);
+              if (!hasSetup()) {
+                savePref('setupSkipped', true);
+                setCamera(false);
+              }
+              setTab('qr');
+            }
+          }}
+          onScan={cam.scanEmpty}
+          hasEmpty={cam.hasEmpty}
+          first={firstSetup}
         />
       )}
     </div>

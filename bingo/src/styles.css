@@ -1768,3 +1768,36 @@ form.row {
     opacity: 0;
   }
 }
+
+.calib__steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.calib__steps li::marker {
+  color: var(--text);
+  font-weight: 700;
+}
+.calib__msg {
+  margin: 0;
+  font-size: 0.95rem;
+  text-align: center;
+}
+.calib__scanning {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(47, 140, 255, 0.45) 50%, transparent 52%) 0 0 / 100% 200%;
+  animation: calib-scan 0.9s linear infinite;
+}
+@keyframes calib-scan {
+  from {
+    background-position: 0 100%;
+  }
+  to {
+    background-position: 0 -100%;
+  }
+}

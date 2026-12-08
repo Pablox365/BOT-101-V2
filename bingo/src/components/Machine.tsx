@@ -30,7 +30,7 @@ function domeBalls(count: number) {
   return out.sort((a, b) => b.y - a.y);
 }
 
-export type Track = { occupied: Set<number>; loose: { x: number; y: number; id: number }[]; pocket: boolean };
+export type Track = { occupied: Set<number>; loose: { x: number; y: number; id: number; n?: number }[]; pocket: boolean };
 
 type Props = {
   drawn: number[];
@@ -138,6 +138,11 @@ export const Machine = memo(function Machine({ drawn, rolling = false, rollId = 
       {track?.loose.map((b) => (
         <g key={b.id} className="machine__loose" style={{ transform: `translate(${b.x}px, ${b.y}px)` }}>
           <circle r="9.5" fill="url(#mBall)" stroke="#2f8cff" strokeWidth="2" />
+          {b.n !== undefined && (
+            <text y="3.5" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#1a1a1a">
+              {b.n}
+            </text>
+          )}
         </g>
       ))}
 
