@@ -1,3 +1,4 @@
+import { IconBack } from '../components/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { BallCamera } from '../components/BallCamera';
@@ -39,10 +40,10 @@ export function Cam({ code, adminKey }: { code: string; adminKey: string }) {
 
   return (
     <div className="screen">
-      <header className="top">
-        <a href="#/" className="top__home" aria-label="Inicio">←</a>
-        <div className="top__title">
-          <span className="code">Cámara · {code}</span>
+      <header className="nav">
+        <a href="#/" className="nav__btn" aria-label="Inicio"><IconBack /></a>
+        <div className="nav__title">
+          <span className="nav__code">Cámara · {code}</span>
           <Conn status={game ? status : 'connecting'} />
         </div>
         <span />
@@ -77,10 +78,10 @@ export function Cam({ code, adminKey }: { code: string; adminKey: string }) {
       )}
       <div className="row row--center">
         <button type="button" className="btn btn--ghost btn--small" onClick={() => setPick(!pick)}>
-          {pick ? 'Ocultar números' : '✍️ Sacar a mano'}
+          {pick ? 'Ocultar números' : 'Sacar a mano'}
         </button>
         <button type="button" className="btn btn--ghost btn--small" disabled={!drawn.length} onClick={() => send({ t: 'undo', key: adminKey })}>
-          ↶ Deshacer última
+          Deshacer última
         </button>
       </div>
       {pick && (

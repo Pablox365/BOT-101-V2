@@ -9,7 +9,7 @@ import { MAX_BALL } from '../lib/game';
  *
  * - `rolling`: la bola está bajando por el canal / esperando abajo con un "?".
  * - La última bola sacada espera abajo con su número y su agujero se ilumina
- *   en azul, para saber dónde ponerla.
+ *   (parpadea), para saber dónde ponerla.
  */
 
 const COL_X = [62, 91, 120, 149, 178, 222, 251, 280, 309, 338];
@@ -51,12 +51,12 @@ export const Machine = memo(function Machine({ drawn, rolling = false, rollId = 
           <stop offset="1" stopColor="#b7bdc8" />
         </radialGradient>
         <radialGradient id="mHole" cx="50%" cy="40%" r="60%">
-          <stop offset="0" stopColor="#6d0614" />
-          <stop offset="1" stopColor="#a10d23" />
+          <stop offset="0" stopColor="#000" />
+          <stop offset="1" stopColor="#1c1c1e" />
         </radialGradient>
         <linearGradient id="mBody" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fbf3df" />
-          <stop offset="1" stopColor="#eadbb8" />
+          <stop offset="0" stopColor="#fafafa" />
+          <stop offset="1" stopColor="#d9d9d9" />
         </linearGradient>
         <radialGradient id="mDome" cx="40%" cy="30%" r="80%">
           <stop offset="0" stopColor="rgba(255,255,255,0.55)" />
@@ -68,28 +68,28 @@ export const Machine = memo(function Machine({ drawn, rolling = false, rollId = 
       <path
         d="M112,40 Q112,8 145,8 H255 Q288,8 288,40 V168 Q288,198 330,212 Q382,230 382,280 V512 Q382,550 345,550 H55 Q18,550 18,512 V280 Q18,230 70,212 Q112,198 112,168 Z"
         fill="url(#mBody)"
-        stroke="#d6c39a"
+        stroke="#bdbdbd"
         strokeWidth="2"
       />
 
       {/* Cúpula con las bolas que quedan */}
-      <circle cx="200" cy="92" r="72" fill="#e9e2cf" stroke="#cdbf9c" strokeWidth="3" />
-      <ellipse cx="200" cy="128" rx="34" ry="12" fill="#3fa34d" opacity="0.8" />
+      <circle cx="200" cy="92" r="72" fill="#e6e6e6" stroke="#bdbdbd" strokeWidth="3" />
+      <ellipse cx="200" cy="128" rx="34" ry="12" fill="#9e9e9e" opacity="0.6" />
       {balls.map((b, i) => (
         <circle key={i} cx={b.x} cy={b.y} r="7" fill="url(#mBall)" stroke="#9aa3b1" strokeWidth="0.6" />
       ))}
-      <circle cx="200" cy="92" r="68" fill="url(#mDome)" stroke="rgba(120,140,190,0.6)" strokeWidth="2" />
+      <circle cx="200" cy="92" r="68" fill="url(#mDome)" stroke="rgba(0,0,0,0.25)" strokeWidth="2" />
       <ellipse cx="178" cy="62" rx="22" ry="12" fill="rgba(255,255,255,0.45)" transform="rotate(-25 178 62)" />
 
       {/* Triángulo naranja y salida */}
-      <path d="M178,172 H222 L200,194 Z" fill="#ffa21a" stroke="#e0860a" strokeWidth="2" strokeLinejoin="round" />
-      <rect x="191" y="200" width="18" height="24" rx="9" fill="#f08a00" />
+      <path d="M178,172 H222 L200,194 Z" fill="#111" stroke="#111" strokeWidth="2" strokeLinejoin="round" />
+      <rect x="191" y="200" width="18" height="24" rx="9" fill="#111" />
 
       {/* Bandeja roja */}
-      <rect x="40" y="226" width="320" height="306" rx="8" fill="#c8102e" />
-      <rect x="40" y="226" width="320" height="306" rx="8" fill="none" stroke="#8e0a1f" strokeWidth="2" />
-      <rect x="193" y="226" width="14" height="272" rx="7" fill="#8e0a1f" />
-      <rect x="172" y="512" width="56" height="30" rx="4" fill="#a50d25" stroke="#8e0a1f" strokeWidth="2" />
+      <rect x="40" y="226" width="320" height="306" rx="10" fill="#161616" />
+      <rect x="40" y="226" width="320" height="306" rx="10" fill="none" stroke="#000" strokeWidth="2" />
+      <rect x="193" y="226" width="14" height="272" rx="7" fill="#000" />
+      <rect x="172" y="512" width="56" height="30" rx="6" fill="#000" stroke="#000" strokeWidth="2" />
 
       {Array.from({ length: MAX_BALL }, (_, i) => i + 1).map((n) => {
         const { x, y } = holeXY(n);
@@ -112,7 +112,7 @@ export const Machine = memo(function Machine({ drawn, rolling = false, rollId = 
             {isCurrent && (
               <g className="machine__target">
                 <circle cx={x} cy={y} r="15" className="machine__glow" />
-                <circle cx={x} cy={y} r="11" fill="#2f8cff" stroke="#bfe0ff" strokeWidth="2" />
+                <circle cx={x} cy={y} r="11" fill="#fff" stroke="#fff" strokeWidth="2" />
                 <text x={x} y={y + 3.6} className="machine__ballnum machine__ballnum--blue">
                   {n}
                 </text>
@@ -133,7 +133,7 @@ export const Machine = memo(function Machine({ drawn, rolling = false, rollId = 
       ) : (
         current !== null && (
           <g key={`ball-${current}`} className="machine__landed" transform={`translate(${POCKET.x} ${POCKET.y})`}>
-            <circle r="17" fill="url(#mBall)" stroke="#2f8cff" strokeWidth="3" />
+            <circle r="17" fill="url(#mBall)" stroke="#000" strokeWidth="2" />
             <text y="6" className="machine__pocketnum">
               {current}
             </text>

@@ -1,3 +1,4 @@
+import { IconCamera } from './icons';
 import { useEffect, useRef, useState } from 'react';
 
 import { cardProblems } from '../lib/game';
@@ -35,7 +36,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
     return () => URL.revokeObjectURL(url);
   }, [photo]);
 
-  const scan = async (file: File, rot: number) => {
+  const scan = async (file: File, rot: number | null) => {
     setBusy(true);
     setError('');
     setProgress(0.05);
@@ -63,7 +64,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
     if (!f) return;
     setPhoto(f);
     setRotate(0);
-    void scan(f, 0);
+    void scan(f, null);
   };
 
   const rows = cells.map((r) => r.map((v) => Number(v)).filter((v) => v > 0));
@@ -102,10 +103,10 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
             Ponlo en una mesa con buena luz, de frente, y que salga solo un cartón entero. Luego podrás corregir lo que lea mal.
           </p>
           <button type="button" className="btn btn--big btn--gold" onClick={() => fileRef.current?.click()}>
-            📸 Hacer foto
+            <IconCamera /> Hacer foto
           </button>
           <button type="button" className="btn btn--ghost" onClick={() => setMode('edit')}>
-            ✍️ Prefiero escribirlos
+            Prefiero escribirlos
           </button>
         </>
       )}
@@ -126,7 +127,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
           {photo && !busy && (
             <div className="row">
               <button type="button" className="btn btn--small btn--ghost" onClick={() => fileRef.current?.click()}>
-                📸 Otra foto
+                Otra foto
               </button>
               <button
                 type="button"
@@ -137,7 +138,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
                   void scan(photo, r);
                 }}
               >
-                ↻ Girar y leer otra vez
+                Girar y leer otra vez
               </button>
             </div>
           )}
@@ -168,7 +169,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
           ))}
           {!photo && (
             <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
-              📸 Mejor hago una foto
+              <IconCamera /> Mejor hago una foto
             </button>
           )}
         </>
@@ -182,7 +183,7 @@ export function CardEditor({ index, total, initial, onDone, onBack }: Props) {
         )}
         {mode === 'edit' && (
           <button type="button" className="btn btn--gold" disabled={!complete || busy} onClick={() => onDone(rows)}>
-            {index + 1 < total ? 'Siguiente cartón →' : 'Listo ✓'}
+            {index + 1 < total ? 'Siguiente cartón' : 'Listo'}
           </button>
         )}
       </div>

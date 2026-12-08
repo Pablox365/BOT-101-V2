@@ -24,16 +24,14 @@ export function Home() {
           <Ball n={42} size={84} />
           <Ball n={89} size={56} />
         </div>
-        <h1>
-          Bingo <em>en familia</em>
-        </h1>
-        <p className="muted">Uno saca las bolas con la cámara; los demás lo ven al instante en su móvil y la app tacha sus cartones.</p>
+        <h1>Bingo</h1>
+        <p className="muted">en familia</p>
       </div>
 
       <div className="panel">
         <h2>¿Sacas tú las bolas?</h2>
         <button type="button" className="btn btn--big btn--gold" onClick={create}>
-          👑 Crear partida
+          Crear partida
         </button>
         {resumeAdmin && (
           <a className="btn btn--ghost" href={`#/admin/${resumeAdmin}`}>

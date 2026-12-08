@@ -4,12 +4,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { cardProgress, MAX_BALL, type Card } from '../lib/game';
 import type { ConnStatus } from '../lib/realtime';
 
-/** Color de la bola según su decena, como en las bolas de verdad. */
-export function ballHue(n: number) {
-  const hues = [350, 25, 45, 140, 190, 215, 265, 300, 330, 10];
-  return hues[Math.min(9, Math.floor(n / 10))];
-}
-
 export function Ball({ n, size = 64, fresh = false }: { n: number | null; size?: number; fresh?: boolean }) {
   if (n === null) {
     return (
@@ -22,7 +16,7 @@ export function Ball({ n, size = 64, fresh = false }: { n: number | null; size?:
     <div
       key={fresh ? n : undefined}
       className={`ball${fresh ? ' ball--fresh' : ''}`}
-      style={{ width: size, height: size, ['--h' as string]: ballHue(n) }}
+      style={{ width: size, height: size }}
     >
       <span className="ball__face" style={{ fontSize: size * 0.36 }}>
         {n}
@@ -97,7 +91,7 @@ export function CardView({ card, drawn, index, label }: { card: Card; drawn: num
 export function Qr({ text, size = 240 }: { text: string; size?: number }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
-    QRCode.toDataURL(text, { margin: 1, width: size * 2, color: { dark: '#1a0b3b', light: '#ffffff' } }).then(setSrc);
+    QRCode.toDataURL(text, { margin: 1, width: size * 2, color: { dark: '#000000', light: '#ffffff' } }).then(setSrc);
   }, [text, size]);
   return src ? <img className="qr" src={src} width={size} height={size} alt="Código QR para unirse" /> : null;
 }

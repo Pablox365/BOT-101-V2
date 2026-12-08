@@ -18,7 +18,7 @@ export function BallCamera({ onRead, mini = false }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'starting' | 'loading' | 'ready' | 'error'>('starting');
   const [error, setError] = useState('');
-  const [seeing, setSeeing] = useState<number | null>(null);
+  const [seeing, setSeeing] = useState<{ ball: boolean; n: number | null }>({ ball: false, n: null });
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
 
@@ -42,10 +42,11 @@ export function BallCamera({ onRead, mini = false }: Props) {
         if (stop) return;
         setState('ready');
         while (!stop) {
-          const n = await readBall(v).catch(() => null);
+          const read = await readBall(v).catch(() => ({ ball: false, n: null }));
+          const n = read.n;
           history.push(n);
           if (history.length > 6) history.shift();
-          setSeeing(n);
+          setSeeing(read);
           const stable = stableReading(history);
           if (stable !== null) onReadRef.current(stable);
           await new Promise((r) => setTimeout(r, 250));
@@ -69,13 +70,14 @@ export function BallCamera({ onRead, mini = false }: Props) {
 
   return (
     <div className={`cam${mini ? ' cam--mini' : ''}`}>
-      <div className="cam__view">
+      <div className={`cam__view${seeing.ball ? ' cam__view--ball' : ''}`}>
         <video ref={videoRef} playsInline muted />
         <div className="cam__guide" />
         <div className="cam__hint">
           {state === 'starting' && 'Abriendo cámara…'}
           {state === 'loading' && (mini ? 'Cargando…' : 'Preparando el lector de números…')}
-          {state === 'ready' && (seeing ? `Veo un ${seeing}` : mini ? 'Mirando…' : 'Pon la bola dentro del círculo')}
+          {state === 'ready' &&
+            (seeing.n ? `Veo el ${seeing.n}` : seeing.ball ? 'Leyendo…' : mini ? 'Enséñame la bola' : 'Acerca la bola al círculo')}
           {state === 'error' && error}
         </div>
       </div>

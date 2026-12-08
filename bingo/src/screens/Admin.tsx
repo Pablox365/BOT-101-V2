@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { BallCamera } from '../components/BallCamera';
+import { IconBack, IconBall, IconCamera, IconMic, IconQr, IconShare, IconSound, IconUndo, IconUsers } from '../components/icons';
 import { Machine } from '../components/Machine';
 import { Ball, Board, CardView, Conn, LastBalls, Qr, Section } from '../components/ui';
 import {
@@ -172,54 +173,51 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
     return `${displayName(p)} · cartón ${i + 1}`;
   };
 
+  const phaseText = {
+    lobby: 'Esperando la primera bola',
+    linea: 'Se juega la línea',
+    bingo: 'Se juega el bingo',
+    done: 'Partida terminada',
+  }[state.phase];
+
   return (
-    <div className="screen">
-      <header className="top">
-        <a href="#/" className="top__home" aria-label="Inicio">
-          ←
+    <div className="screen screen--tabs">
+      <header className="nav">
+        <a href="#/" className="nav__btn" aria-label="Inicio">
+          <IconBack />
         </a>
-        <div className="top__title">
-          <span className="code">{code}</span>
+        <div className="nav__title">
+          <span className="nav__code">{code}</span>
           <Conn status={status} />
         </div>
         <button
           type="button"
-          className="icon-btn"
-          aria-label={sound ? 'Silenciar' : 'Activar voz'}
+          className="nav__btn"
+          aria-label={sound ? 'Silenciar' : 'Cantar los números'}
           onClick={() => {
             setSound(!sound);
             savePref('sound', !sound);
           }}
         >
-          {sound ? '🔊' : '🔇'}
+          <IconSound on={sound} />
         </button>
       </header>
 
-      <nav className="tabs">
-        {(
-          [
-            ['juego', '🎱 Juego'],
-            ['jugadores', `👥 Jugadores (${players.length})`],
-            ['qr', '📲 Invitar'],
-          ] as const
-        ).map(([t, label]) => (
-          <button key={t} type="button" className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-
       {pending.length > 0 && (
         <div className="winbar">
-          <div className="winbar__title">🎉 ¡{state.phase === 'linea' ? 'LÍNEA' : 'BINGO'}!</div>
+          <div className="winbar__title">¡{state.phase === 'linea' ? 'Línea' : 'Bingo'}!</div>
           {pending.map((w) => {
             const p = state.players[w.playerId];
-            return p ? <div key={w.cardId}>{cardLabel(p, w.cardId)}</div> : null;
+            return p ? (
+              <div key={w.cardId} className="winbar__who">
+                {cardLabel(p, w.cardId)}
+              </div>
+            ) : null;
           })}
           <div className="row">
             <button
               type="button"
-              className="btn btn--gold"
+              className="btn btn--dark"
               onClick={() => {
                 setState((s) => confirmWins(s, pending));
                 setDismissed(new Set());
@@ -229,7 +227,7 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
             </button>
             <button
               type="button"
-              className="btn btn--ghost"
+              className="btn btn--line-dark"
               onClick={() => setDismissed((d) => new Set([...d, ...pending.map((w) => `${state.phase}:${w.cardId}`)]))}
             >
               No vale
@@ -238,20 +236,11 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
         </div>
       )}
 
-      {tab === 'juego' && (
-        <>
-          <div className="stage stage--compact">
-            <div className="stage__phase">
-              {
-                {
-                  lobby: 'Esperando la primera bola',
-                  linea: 'Se juega la LÍNEA',
-                  bingo: 'Se juega el BINGO',
-                  done: '¡Partida terminada!',
-                }[state.phase]
-              }
-              {' · '}
-              {state.drawn.length}/90
+      <div key={tab} className="tabpage">
+        {tab === 'juego' && (
+          <>
+            <div className="eyebrow">
+              {phaseText} · {state.drawn.length}/90
             </div>
             <Machine
               drawn={state.drawn}
@@ -259,170 +248,198 @@ function AdminGame({ code, adminKey, initial }: { code: string; adminKey: string
               rollId={rollId}
               onHole={state.phase === 'done' ? undefined : (n) => !state.drawn.includes(n) && (setPick({ n, from: 'mano' }), setCountdown(0))}
             />
-            {rolling ? (
-              <p className="center-text">
-                <b>¿Qué bola ha salido?</b>
-                <br />
-                <span className="muted small">
-                  {camera ? 'Enséñasela a la cámara' : ''}
-                  {camera && listen ? ', c' : listen ? 'C' : ''}
-                  {listen ? 'ántala en voz alta' : ''}
-                  {camera || listen ? ' o t' : 'T'}oca su agujero en el dibujo.
-                </span>
-              </p>
-            ) : (
-              lastBall !== null &&
-              state.phase !== 'done' && (
-                <p className="center-text muted small">
-                  Pon la bola <b>{lastBall}</b> en el agujero azul.
-                </p>
-              )
-            )}
-          </div>
+            <p className="hint">
+              {rolling
+                ? (() => {
+                    const t = [camera && 'enséñale la bola a la cámara', listen && 'cántala', 'toca su agujero'].filter(Boolean) as string[];
+                    const txt = t.length > 1 ? `${t.slice(0, -1).join(', ')} o ${t[t.length - 1]}` : t[0];
+                    return txt.charAt(0).toUpperCase() + txt.slice(1);
+                  })()
+                : lastBall !== null && state.phase !== 'done'
+                  ? `Pon el ${lastBall} en el agujero que parpadea`
+                  : state.phase === 'done'
+                    ? '¡Enhorabuena a los ganadores!'
+                    : 'Pulsa «Sacar bola» cuando caiga la primera'}
+            </p>
 
-          <Winners state={state} />
+            <Winners state={state} />
 
-          {state.phase !== 'done' && (
-            <div className="row row--center">
-              {rolling ? (
-                <button type="button" className="btn btn--ghost" onClick={cancelRoll}>
-                  Cancelar
-                </button>
-              ) : (
-                <button type="button" className="btn btn--gold draw-btn" onClick={startRoll}>
-                  🎱 Sacar bola
-                </button>
-              )}
-              <button type="button" className="btn btn--ghost" disabled={!state.drawn.length || rolling} onClick={() => setState(undoBall)}>
-                ↶ Deshacer
-              </button>
-            </div>
-          )}
-          {state.phase !== 'done' && (
-            <div className="row row--center">
-              <button
-                type="button"
-                className={`btn btn--small ${camera ? 'listen--on' : 'btn--ghost'}`}
-                onClick={() => {
-                  setCamera(!camera);
-                  savePref('camera', !camera);
-                }}
-              >
-                📷 Cámara {camera ? 'ON' : 'OFF'}
-              </button>
-              {voiceSupported && (
+            {state.phase !== 'done' && (
+              <div className="actions">
                 <button
                   type="button"
-                  className={`btn btn--small listen ${listen ? 'listen--on' : 'btn--ghost'}`}
+                  className={`round ${camera ? 'round--on' : ''}`}
+                  aria-pressed={camera}
                   onClick={() => {
-                    setListen(!listen);
-                    savePref('listen', !listen);
+                    setCamera(!camera);
+                    savePref('camera', !camera);
                   }}
                 >
-                  🎤 Escuchar mi voz {listen ? 'ON' : 'OFF'}
+                  <IconCamera />
+                  <span>Cámara</span>
                 </button>
-              )}
-            </div>
-          )}
-          {listen && <div className="heard">{voice.error || (voice.heard ? `Oigo: “${voice.heard}”` : 'Escuchando…')}</div>}
-          {camera && state.phase !== 'done' && <BallCamera mini onRead={(n) => propose(n, 'cam')} />}
+                {rolling ? (
+                  <button type="button" className="btn btn--primary btn--xl btn--waiting" onClick={cancelRoll}>
+                    Cancelar
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn--primary btn--xl" onClick={startRoll}>
+                    Sacar bola
+                  </button>
+                )}
+                {voiceSupported ? (
+                  <button
+                    type="button"
+                    className={`round ${listen ? 'round--on' : ''}`}
+                    aria-pressed={listen}
+                    onClick={() => {
+                      setListen(!listen);
+                      savePref('listen', !listen);
+                    }}
+                  >
+                    <IconMic />
+                    <span>Voz</span>
+                  </button>
+                ) : (
+                  <span className="round round--ghost" />
+                )}
+              </div>
+            )}
+            {listen && state.phase !== 'done' && (
+              <div className="heard">{voice.error || (voice.heard ? `«${voice.heard}»` : 'Te escucho…')}</div>
+            )}
+            {camera && state.phase !== 'done' && <BallCamera mini onRead={(n) => propose(n, 'cam')} />}
 
-          <Section
-            title="Bolas que han salido"
-            right={
-              <button type="button" className="btn btn--small btn--ghost" onClick={() => setShowBoard(!showBoard)}>
-                {showBoard ? 'Ocultar' : 'Ver tablero'}
-              </button>
-            }
-          >
-            <LastBalls drawn={[...state.drawn, -1]} count={8} />
-            {showBoard && <Board drawn={state.drawn} />}
-          </Section>
+            <Section
+              title="Han salido"
+              right={
+                <div className="row row--tight">
+                  <button type="button" className="chip" disabled={!state.drawn.length || rolling} onClick={() => setState(undoBall)}>
+                    <IconUndo /> Deshacer
+                  </button>
+                  <button type="button" className="chip" onClick={() => setShowBoard(!showBoard)}>
+                    {showBoard ? 'Menos' : 'Tablero'}
+                  </button>
+                </div>
+              }
+            >
+              {state.drawn.length ? <LastBalls drawn={[...state.drawn, -1]} count={10} /> : <p className="muted small">Todavía ninguna.</p>}
+              {showBoard && <Board drawn={state.drawn} />}
+            </Section>
 
-          <BoteSection state={state} onChange={(c) => setState((s) => setConfig(s, c))} />
+            <BoteSection state={state} onChange={(c) => setState((s) => setConfig(s, c))} />
 
-          <div className="row row--center">
             <button
               type="button"
-              className="btn btn--ghost"
+              className="btn btn--plain"
               onClick={() => {
                 if (confirm('¿Empezar otra partida con los mismos jugadores y cartones?')) setState(restart);
               }}
             >
-              🔄 Nueva partida
+              Nueva partida con los mismos cartones
             </button>
-          </div>
-        </>
-      )}
+          </>
+        )}
 
-      {tab === 'jugadores' && (
-        <Section title="Jugadores" right={<span className="muted small">{totalCards(state)} cartones · bote {euros(pr.pot)}</span>}>
-          {!players.length && <p className="muted">Aún no hay nadie. Enséñales el QR de “Invitar”.</p>}
-          {players.map((p) => (
-            <PlayerRow
-              key={p.id}
-              p={p}
-              state={state}
-              onPaid={(v) => setState((s) => setPaid(s, p.id, v))}
-              onRemove={() => {
-                if (confirm(`¿Quitar a ${displayName(p)}?`)) setState((s) => removePlayer(s, p.id));
-              }}
-            />
-          ))}
-        </Section>
-      )}
-
-      {tab === 'qr' && (
-        <>
-          <Section title="Que se unan">
-            <div className="qrbox">
-              <Qr text={joinUrl} size={260} />
-              <div className="qrbox__code">
-                Código <b>{code}</b>
+        {tab === 'jugadores' && (
+          <>
+            <h1 className="large-title">Jugadores</h1>
+            <div className="stats">
+              <div>
+                <b>{players.length}</b>
+                <span>jugando</span>
               </div>
-              <p className="muted small">Escanead con la cámara del móvil. No hay que instalar nada.</p>
+              <div>
+                <b>{totalCards(state)}</b>
+                <span>cartones</span>
+              </div>
+              <div>
+                <b>{euros(pr.pot)}</b>
+                <span>bote</span>
+              </div>
+            </div>
+            {!players.length && <p className="muted center-text">Aún no hay nadie. Enséñales el QR en «Invitar».</p>}
+            <div className="list">
+              {players.map((p) => (
+                <PlayerRow
+                  key={p.id}
+                  p={p}
+                  state={state}
+                  onPaid={(v) => setState((s) => setPaid(s, p.id, v))}
+                  onRemove={() => {
+                    if (confirm(`¿Quitar a ${displayName(p)}?`)) setState((s) => removePlayer(s, p.id));
+                  }}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {tab === 'qr' && (
+          <>
+            <h1 className="large-title">Invitar</h1>
+            <div className="qrbox">
+              <Qr text={joinUrl} size={250} />
+              <div className="qrbox__code">{code}</div>
+              <p className="muted small center-text">Que lo escaneen con la cámara del iPhone. No hay que instalar nada.</p>
               <ShareButton url={joinUrl} />
             </div>
-          </Section>
-          <Section title="¿Otro móvil hace de cámara?">
-            <p className="muted small">
-              Si quieres dejar un móvil fijo apuntando a las bolas, escanea este QR con él. Las bolas que lea aparecerán aquí y en
-              todos los móviles. Este QR es solo para la cámara: no lo enseñes a los jugadores.
-            </p>
-            <details>
-              <summary className="btn btn--ghost">Mostrar QR de la cámara</summary>
+            <details className="more">
+              <summary>¿Otro iPhone hace de cámara fija?</summary>
+              <p className="muted small">
+                Escanea este QR con el iPhone que vaya a apuntar a las bolas. Lo que lea aparecerá aquí y en todos los móviles. No lo
+                enseñes a los jugadores.
+              </p>
               <div className="qrbox">
-                <Qr text={camUrl} size={200} />
+                <Qr text={camUrl} size={190} />
               </div>
             </details>
-          </Section>
-        </>
-      )}
+          </>
+        )}
+      </div>
+
+      <nav className="tabbar">
+        {(
+          [
+            ['juego', 'Juego', <IconBall key="i" />],
+            ['jugadores', 'Jugadores', <IconUsers key="i" />],
+            ['qr', 'Invitar', <IconQr key="i" />],
+          ] as const
+        ).map(([t, label, icon]) => (
+          <button key={t} type="button" className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+            {icon}
+            <span>{label}</span>
+            {t === 'jugadores' && players.length > 0 && <i className="badge">{players.length}</i>}
+          </button>
+        ))}
+      </nav>
 
       {pick !== null && (
         <div className="sheet" onClick={() => setPick(null)}>
           <div className="sheet__body" onClick={(e) => e.stopPropagation()}>
-            <Ball n={pick.n} size={110} fresh />
-            <p>
-              {pick.from === 'cam' ? 'La cámara ve el ' : pick.from === 'voz' ? 'He oído el ' : '¿Ha salido el '}
-              {pick.n}
-              {pick.from === 'mano' ? '?' : ''}
-            </p>
-            <div className="row row--center">
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  rejected.current = pick.n;
-                  setPick(null);
-                }}
-              >
-                No es ese
-              </button>
-              <button type="button" className="btn btn--gold btn--big" onClick={() => draw(pick.n)}>
-                ¡Sale el {pick.n}!{countdown > 0 ? ` (${countdown})` : ''}
-              </button>
-            </div>
+            <div className="sheet__grab" />
+            <span className="muted small">
+              {pick.from === 'cam' ? 'La cámara ve' : pick.from === 'voz' ? 'He oído' : '¿Ha salido?'}
+            </span>
+            <Ball n={pick.n} size={128} fresh />
+            {countdown > 0 && (
+              <div className="countdown">
+                <i style={{ animationDuration: '3s' }} key={pick.n} />
+              </div>
+            )}
+            <button type="button" className="btn btn--primary btn--block" onClick={() => draw(pick.n)}>
+              Sale el {pick.n}
+            </button>
+            <button
+              type="button"
+              className="btn btn--plain"
+              onClick={() => {
+                rejected.current = pick.n;
+                setPick(null);
+              }}
+            >
+              No es ese
+            </button>
           </div>
         </div>
       )}
@@ -435,7 +452,7 @@ function ShareButton({ url }: { url: string }) {
   return (
     <button
       type="button"
-      className="btn btn--ghost btn--small"
+      className="btn btn--secondary"
       onClick={async () => {
         if (navigator.share) {
           try {
@@ -449,7 +466,7 @@ function ShareButton({ url }: { url: string }) {
         setCopied(true);
       }}
     >
-      {copied ? 'Enlace copiado ✓' : '🔗 Compartir enlace'}
+      <IconShare /> {copied ? 'Enlace copiado' : 'Compartir enlace'}
     </button>
   );
 }
@@ -487,45 +504,47 @@ export function Winners({ state }: { state: GameState }) {
 function BoteSection({ state, onChange }: { state: GameState; onChange: (c: GameState['config']) => void }) {
   const pr = prizes(state);
   const { price, lineaPct } = state.config;
+  const step = (d: number) => onChange({ price: Math.max(0, Math.round((price + d) * 100) / 100), lineaPct });
   return (
     <Section title="Bote">
       <div className="pot">
         <div>
-          <span className="pot__label">Bote</span>
           <span className="pot__value">{euros(pr.pot)}</span>
+          <span className="pot__label">Bote</span>
         </div>
         <div>
-          <span className="pot__label">Línea</span>
           <span className="pot__value">{euros(pr.linea)}</span>
+          <span className="pot__label">Línea</span>
         </div>
         <div>
-          <span className="pot__label">Bingo</span>
           <span className="pot__value">{euros(pr.bingo)}</span>
+          <span className="pot__label">Bingo</span>
         </div>
       </div>
-      <div className="form">
-        <label>
-          Precio por cartón (€)
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step={0.1}
-            value={price}
-            onChange={(e) => onChange({ price: Math.max(0, Number(e.target.value) || 0), lineaPct })}
-          />
-        </label>
-        <label>
-          Reparto: línea {lineaPct}% · bingo {100 - lineaPct}%
-          <input
-            type="range"
-            min={0}
-            max={60}
-            step={5}
-            value={lineaPct}
-            onChange={(e) => onChange({ price, lineaPct: Number(e.target.value) })}
-          />
-        </label>
+      <div className="cell">
+        <span>Precio del cartón</span>
+        <div className="mini-stepper">
+          <button type="button" onClick={() => step(-0.5)} disabled={price <= 0} aria-label="Menos">
+            −
+          </button>
+          <b>{euros(price)}</b>
+          <button type="button" onClick={() => step(0.5)} aria-label="Más">
+            +
+          </button>
+        </div>
+      </div>
+      <div className="cell cell--col">
+        <span>Reparto</span>
+        <div className="segmented">
+          {[20, 30, 40, 50].map((v) => (
+            <button key={v} type="button" className={lineaPct === v ? 'on' : ''} onClick={() => onChange({ price, lineaPct: v })}>
+              {v}/{100 - v}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">
+          {lineaPct}% para la línea, {100 - lineaPct}% para el bingo
+        </span>
       </div>
     </Section>
   );
@@ -553,7 +572,8 @@ function PlayerRow({
   return (
     <div className="prow">
       <div className="prow__main" onClick={() => setOpen(!open)}>
-        <div>
+        <div className="avatar">{p.name.slice(0, 1).toUpperCase()}</div>
+        <div className="prow__text">
           <div className="prow__name">{displayName(p)}</div>
           <div className="muted small">
             {p.cards.length} {p.cards.length === 1 ? 'cartón' : 'cartones'} · {euros(playerBet(state, p))}
@@ -561,8 +581,8 @@ function PlayerRow({
           </div>
         </div>
         <label className="paid" onClick={(e) => e.stopPropagation()}>
-          <input type="checkbox" checked={!!p.paid} onChange={(e) => onPaid(e.target.checked)} />
-          {p.paid ? 'Pagado' : 'Sin pagar'}
+          <span>{p.paid ? 'Pagado' : 'Sin pagar'}</span>
+          <input type="checkbox" className="switch" checked={!!p.paid} onChange={(e) => onPaid(e.target.checked)} />
         </label>
       </div>
       {open && (
@@ -570,7 +590,7 @@ function PlayerRow({
           {p.cards.map((c, i) => (
             <CardView key={c.id} card={c} drawn={state.drawn} index={i} />
           ))}
-          <button type="button" className="btn btn--small btn--danger" onClick={onRemove}>
+          <button type="button" className="btn btn--plain btn--danger" onClick={onRemove}>
             Quitar jugador
           </button>
         </div>

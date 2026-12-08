@@ -1,3 +1,4 @@
+import { IconBack, IconEdit, IconSound } from '../components/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CardEditor } from '../components/CardEditor';
@@ -113,12 +114,12 @@ function Onboarding({
 
   return (
     <div className="screen">
-      <header className="top">
-        <a href="#/" className="top__home" aria-label="Inicio">
-          ←
+      <header className="nav">
+        <a href="#/" className="nav__btn" aria-label="Inicio">
+          <IconBack />
         </a>
-        <div className="top__title">
-          <span className="code">{code}</span>
+        <div className="nav__title">
+          <span className="nav__code">{code}</span>
           <Conn status={game ? status : status === 'online' ? 'connecting' : status} />
         </div>
         <span />
@@ -219,7 +220,7 @@ function Onboarding({
               Atrás
             </button>
             <button type="button" className="btn btn--big btn--gold" onClick={() => onDone(draft)}>
-              🎉 ¡A jugar!
+              ¡A jugar!
             </button>
           </div>
         </div>
@@ -314,17 +315,17 @@ function Playing({
 
   return (
     <div className="screen">
-      <header className="top">
-        <a href="#/" className="top__home" aria-label="Inicio">
-          ←
+      <header className="nav">
+        <a href="#/" className="nav__btn" aria-label="Inicio">
+          <IconBack />
         </a>
-        <div className="top__title">
-          <span className="code">{displayName(me)}</span>
+        <div className="nav__title">
+          <span className="nav__code">{displayName(me)}</span>
           <Conn status={game ? status : 'connecting'} />
         </div>
         <button
           type="button"
-          className="icon-btn"
+          className="nav__btn"
           aria-label={sound ? 'Silenciar' : 'Activar voz'}
           onClick={() => {
             setSound(!sound);
@@ -332,7 +333,7 @@ function Playing({
             if (!sound) sayNumber(last ?? 1);
           }}
         >
-          {sound ? '🔊' : '🔇'}
+          <IconSound on={sound} />
         </button>
       </header>
 
@@ -347,7 +348,7 @@ function Playing({
 
       {iWon.length > 0 && game && (
         <div className="shout shout--won">
-          {iWon.some((w) => w.kind === 'bingo') ? '🏆 ¡Has ganado el BINGO!' : '🎉 ¡Has ganado la línea!'}{' '}
+          {iWon.some((w) => w.kind === 'bingo') ? '¡Has ganado el bingo!' : '¡Has ganado la línea!'}{' '}
           {euros(iWon.reduce((a, w) => a + prizeEach(game, w.kind), 0))}
         </div>
       )}
@@ -409,7 +410,7 @@ function Playing({
 
       <div className="row row--center">
         <button type="button" className="btn btn--ghost btn--small" onClick={() => setEditing(true)}>
-          ✏️ Cambiar cartones
+          <IconEdit /> Cambiar cartones
         </button>
         <button
           type="button"
